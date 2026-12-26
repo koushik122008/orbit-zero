@@ -249,6 +249,29 @@ export function evaluateLaunchState(config, tSec) {
   const eciLonRad = Math.atan2(eci.y, eci.x);
   const lonDeg = wrapLongitudeDeg((eciLonRad - gmst) * RAD2DEG);
 
+  // Exact great-circle downrange distance (km) from rotating launch site
+  const siteLatRad = config.site.lat * DEG2RAD;
+  const siteRaRad = config.site.lon * DEG2RAD + gmst;
+  const cosSiteLat = Math.cos(siteLatRad);
+  const padUnitX = Math.cos(siteRaRad) * cosSiteLat;
+  const padUnitY = Math.sin(siteRaRad) * cosSiteLat;
+  const padUnitZ = Math.sin(siteLatRad);
+
+  const craftUnitX = eci.x / radiusKm;
+  const craftUnitY = eci.y / radiusKm;
+  const craftUnitZ = eci.z / radiusKm;
+  const cosAngle = Math.max(
+    -1,
+    Math.min(1, padUnitX * craftUnitX + padUnitY * craftUnitY + padUnitZ * craftUnitZ),
+  );
+  const downrangeKm = EARTH_RADIUS_KM * Math.acos(cosAngle);
+
+  // Exact 3D straight-line slant range (km) from launch pad to spacecraft
+  const dx = eci.x - padUnitX * EARTH_RADIUS_KM;
+  const dy = eci.y - padUnitY * EARTH_RADIUS_KM;
+  const dz = eci.z - padUnitZ * EARTH_RADIUS_KM;
+  const slantRangeKm = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
   return {
     tSec: t,
     gmst,
@@ -257,6 +280,8 @@ export function evaluateLaunchState(config, tSec) {
     uRad,
     altitudeKm,
     speedKmS,
+    downrangeKm,
+    slantRangeKm,
     latDeg,
     lonDeg,
     periodMin: config.orbitalPeriodS / 60,

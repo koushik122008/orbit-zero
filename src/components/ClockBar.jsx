@@ -76,10 +76,20 @@ export default function ClockBar({ onJumpToTca, activeTcaLabel }) {
     return `${sign}${m}m ${String(abs % 60).padStart(2, '0')}s`;
   };
 
-  const compactUtc = formatUtcIso(timeMs).slice(11, 19);
+  const compactIst = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(new Date(timeMs));
+
+  const compactTime = showIst
+    ? `${compactIst} IST`
+    : `${formatUtcIso(timeMs).slice(11, 19)} UTC`;
 
   return (
-    <div className="clock-dock" aria-label="Shared mission UTC timeline">
+    <div className="clock-dock" aria-label="Shared mission IST/UTC timeline">
       {/* Smooth expandable popover drawer */}
       <div
         className={`clock-drawer ${expanded ? 'is-open' : ''}`}
@@ -88,21 +98,25 @@ export default function ClockBar({ onJumpToTca, activeTcaLabel }) {
         <div className="clock-drawer-top">
           <div className="clock-readouts">
             <span className={`clock-mode-pill ${modeInfo.cls}`}>{modeInfo.label}</span>
-            <span className="clock-utc" data-testid="shared-utc-clock">
+            <span className="clock-utc" data-testid="shared-ist-clock">
               <Clock size={12} aria-hidden="true" />
-              {formatUtcIso(timeMs)}
+              {showIst ? formatIstTime(timeMs) : formatUtcIso(timeMs)}
             </span>
-            {showIst && <span className="clock-ist">{formatIstTime(timeMs)}</span>}
+            {showIst && (
+              <span className="clock-ist" data-testid="shared-utc-clock">
+                {formatUtcIso(timeMs)}
+              </span>
+            )}
           </div>
           <div className="clock-drawer-meta">
             <button
               type="button"
               className={`clock-tz-btn ${showIst ? 'is-active' : ''}`}
               onClick={() => setShowIst((v) => !v)}
-              title="Toggle Asia/Kolkata (IST) local time"
+              title="Switch primary clock between IST (Asia/Kolkata) and UTC"
               aria-pressed={showIst}
             >
-              IST
+              {showIst ? 'IST' : 'UTC'}
             </button>
             <button
               type="button"
@@ -226,17 +240,17 @@ export default function ClockBar({ onJumpToTca, activeTcaLabel }) {
         </div>
       </div>
 
-      {/* Compact folded pill — default state */}
+      {/* Compact folded pill — default state (IST by default) */}
       <button
         type="button"
         className={`clock-pill-toggle ${expanded ? 'is-open' : ''}`}
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
-        title={expanded ? 'Fold timeline controls' : 'Expand shared UTC timeline controls'}
+        title={expanded ? 'Fold timeline controls' : 'Expand shared IST/UTC timeline controls'}
       >
         <span className={`clock-dot ${modeInfo.cls}`} aria-hidden="true" />
         <span className="clock-pill-mode">{modeInfo.label}</span>
-        <span className="clock-pill-time">{compactUtc} UTC</span>
+        <span className="clock-pill-time">{compactTime}</span>
         {speed !== 1 && <span className="clock-pill-speed">{speed}×</span>}
         {!isPlaying && <span className="clock-pill-paused">PAUSED</span>}
         {expanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}

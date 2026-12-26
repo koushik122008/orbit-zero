@@ -502,7 +502,7 @@ export default function App() {
 
   const activeItem =
     NAV_ITEMS.find((item) => item.id === activeId) ?? NAV_ITEMS[0];
-  const hideClockBar = activeId === 'orbital-whale';
+  const hideClockBar = activeId === 'orbital-whale' || activeId === 'launch-satellite';
 
   return (
     <div className="app-shell">

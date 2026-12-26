@@ -671,7 +671,12 @@ export function createEarthScene(
     reticleMesh.visible = true;
   };
 
-  const emitSelectedSnapshot = (nowDate = new Date()) => {
+  let externalClockMs = null;
+
+  const getActiveClockMs = () =>
+    Number.isFinite(externalClockMs) ? externalClockMs : Date.now();
+
+  const emitSelectedSnapshot = (nowDate = new Date(getActiveClockMs())) => {
     if (!onSelectObject) return;
     if (!catalog || selectedIndex < 0 || selectedIndex >= catalog.objects.length) {
       onSelectObject(null);
@@ -684,7 +689,7 @@ export function createEarthScene(
 
   const propagateNow = (forceStats = false) => {
     if (!catalog || !catalogPositions || !catalogAlphas || !pointsGeometry) return;
-    const nowDate = new Date();
+    const nowDate = new Date(getActiveClockMs());
     const result = propagateCatalog(catalog, nowDate, catalogPositions, catalogAlphas);
     latestGmst = result.gmst;
     earthMesh.rotation.y = latestGmst;
@@ -855,7 +860,7 @@ export function createEarthScene(
     const hitIdx = pickPointAtClientPos(e.clientX, e.clientY);
     selectedIndex = hitIdx;
     syncReticleToSelection();
-    emitSelectedSnapshot(new Date());
+    emitSelectedSnapshot(new Date(getActiveClockMs()));
   };
 
   const onPointerMove = (e) => {
@@ -1107,10 +1112,10 @@ export function createEarthScene(
     demoMarkerMat.uniforms.uTime.value = elapsedSec;
 
     if (catalog) {
-      if (timestamp - lastPropagatedAt >= 1000) {
+      if (externalClockMs == null && timestamp - lastPropagatedAt >= 1000) {
         lastPropagatedAt = timestamp;
         propagateNow(false);
-        syncSyntheticMarkers(Date.now());
+        syncSyntheticMarkers(getActiveClockMs());
       }
       if (!reduceMotion) {
         cloudDriftRad += delta * 0.014;
@@ -1147,12 +1152,24 @@ export function createEarthScene(
 
   renderer.setAnimationLoop(renderFrame);
 
+  const setClockTimeMs = (nextMs) => {
+    if (!Number.isFinite(nextMs)) return;
+    const changed = externalClockMs == null || Math.abs(nextMs - externalClockMs) >= 150;
+    externalClockMs = nextMs;
+    if (changed && catalog) {
+      lastPropagatedAt = performance.now();
+      propagateNow(false);
+      syncSyntheticMarkers(nextMs);
+    }
+  };
+
   return {
     resetView() {
       cameraFocusPos = null;
       isResetting = true;
     },
     setCatalog,
+    setClockTimeMs,
     setHighlightPair,
     setSyntheticObjects,
     clearSelection() {

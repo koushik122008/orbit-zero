@@ -1,0 +1,260 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Orbit Zero — Private S3 static hosting behind CloudFront (HTTPS + OAC),
+  plus a scheduled Node.js Lambda (EventBridge every 2 hours) that refreshes
+  CelesTrak GP JSON, NASA NeoWs, and Launch Library 2 caches in S3.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Globally unique name for the private S3 bucket (lowercase, hyphens only).
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+
+  NasaApiKey:
+    Type: String
+    Default: DEMO_KEY
+    NoEcho: true
+    Description: >
+      NASA NeoWs API key stored only in Lambda environment variables.
+      Request a free key at https://api.nasa.gov/ (never commit to Git).
+
+  LambdaCodeBucket:
+    Type: String
+    Default: ''
+    Description: >
+      Optional S3 bucket containing lambda/refresh-feeds.zip when deploying with
+      plain CloudFormation. Leave blank only for initial placeholder deploy.
+
+  LambdaCodeKey:
+    Type: String
+    Default: 'lambda/refresh-feeds.zip'
+    Description: Optional S3 object key for the zipped Lambda handler.
+
+Conditions:
+  UseS3LambdaCode: !Not [!Equals [!Ref LambdaCodeBucket, '']]
+
+Resources:
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  CloudFrontOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-oac'
+        Description: Private S3 access control for Orbit Zero
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  DataCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub '${AWS::StackName}-data-short-ttl'
+        Comment: Short cache TTL (5 min) for refreshed orbital JSON feeds
+        DefaultTTL: 300
+        MinTTL: 0
+        MaxTTL: 600
+        ParametersInCacheKeyAndForwardedToOrigin:
+          CookiesConfig:
+            CookieBehavior: none
+          HeadersConfig:
+            HeaderBehavior: none
+          QueryStringsConfig:
+            QueryStringBehavior: none
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub 'Orbit Zero (${AWS::StackName})'
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_100
+        HttpVersion: http2and3
+        Origins:
+          - Id: S3PrivateOrigin
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt CloudFrontOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: S3PrivateOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          # AWS Managed CachingOptimized policy ID
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        CacheBehaviors:
+          - PathPattern: 'data/*'
+            TargetOriginId: S3PrivateOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: !Ref DataCachePolicy
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 10
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 10
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOACReadOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${SiteBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+
+  RefreshLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-refresh-feeds'
+      RetentionInDays: 14
+
+  RefreshLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RefreshFeedsLeastPrivilege
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowCloudWatchLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub '${RefreshLogGroup.Arn}:*'
+              - Sid: AllowFeedJsonReadWrite
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub '${SiteBucket.Arn}/data/gp-cache.json'
+                  - !Sub '${SiteBucket.Arn}/data/asteroids-cache.json'
+                  - !Sub '${SiteBucket.Arn}/data/launches-cache.json'
+              - Sid: AllowCloudFrontDataInvalidation
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+
+  RefreshLambda:
+    Type: AWS::Lambda::Function
+    DependsOn: RefreshLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-refresh-feeds'
+      Description: Refreshes CelesTrak GP JSON, NASA NeoWs, and Launch Library 2 caches in S3
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt RefreshLambdaRole.Arn
+      MemorySize: 256
+      Timeout: 90
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref SiteBucket
+          DISTRIBUTION_ID: !Ref Distribution
+          NASA_API_KEY: !Ref NasaApiKey
+      Code: !If
+        - UseS3LambdaCode
+        - S3Bucket: !Ref LambdaCodeBucket
+          S3Key: !Ref LambdaCodeKey
+        - ZipFile: |
+            exports.handler = async () => ({
+              ok: false,
+              message: 'Upload lambda/refresh-feeds/index.mjs via update-function-code.',
+            });
+
+  SchedulerInvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeRefreshLambda
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt RefreshLambda.Arn
+
+  RefreshSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-refresh-every-2h'
+      Description: Triggers Orbit Zero feed refresh every 2 hours (respects CelesTrak rate limits)
+      ScheduleExpression: 'rate(2 hours)'
+      FlexibleTimeWindow:
+        Mode: FLEXIBLE
+        MaximumWindowInMinutes: 15
+      State: ENABLED
+      Target:
+        Arn: !GetAtt RefreshLambda.Arn
+        RoleArn: !GetAtt SchedulerInvokeRole.Arn
+
+Outputs:
+  BucketName:
+    Description: Private S3 bucket name
+    Value: !Ref SiteBucket
+  DistributionId:
+    Description: CloudFront Distribution ID
+    Value: !Ref Distribution
+  WebsiteUrl:
+    Description: Live HTTPS CloudFront URL
+    Value: !Sub 'https://${Distribution.DomainName}'
+  LambdaFunctionName:
+    Description: Scheduled feed-refresh Lambda function name
+    Value: !Ref RefreshLambda
+  ScheduleName:
+    Description: EventBridge Scheduler rule name
+    Value: !Ref RefreshSchedule

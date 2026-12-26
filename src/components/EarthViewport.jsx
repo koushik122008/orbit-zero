@@ -3,6 +3,7 @@ import { RotateCcw, X } from 'lucide-react';
 import { createEarthScene } from './earthScene.js';
 import { sampleOrbitPathThree } from '../services/screeningMath.js';
 import { CatalogSummary, ObjectInspector } from './ObjectInspector.jsx';
+import { useOrbitClock } from '../services/clockContext.jsx';
 
 export default function EarthViewport({
   catalog,
@@ -12,6 +13,7 @@ export default function EarthViewport({
   selectedAlert,
   onClearAlert,
 }) {
+  const { timeMs } = useOrbitClock();
   const hostRef = useRef(null);
   const sceneRef = useRef(null);
   const [hasInteracted, setHasInteracted] = useState(false);
@@ -62,6 +64,11 @@ export default function EarthViewport({
   useEffect(() => {
     sceneRef.current?.setSyntheticObjects({ simulatedMission, demoThreat });
   }, [simulatedMission, demoThreat]);
+
+  // Drive the 3D Earth, satellites, debris & synthetic craft directly from the shared UTC clock
+  useEffect(() => {
+    sceneRef.current?.setClockTimeMs(timeMs);
+  }, [timeMs]);
 
   // Highlight selected screening alert pair & both orbital paths
   useEffect(() => {

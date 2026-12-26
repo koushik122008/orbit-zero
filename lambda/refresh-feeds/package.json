@@ -1,0 +1,7 @@
+{
+  "name": "orbit-zero-refresh-feeds",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scheduled Lambda refresher for Orbit Zero S3 JSON caches (CelesTrak GP JSON, NASA NeoWs, Launch Library 2)."
+}

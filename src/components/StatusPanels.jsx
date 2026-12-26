@@ -46,18 +46,74 @@ export default function StatusPanels({
   canStageDemo,
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [openPanel, setOpenPanel] = useState(null); // null | 'launches' | 'alerts'
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && openPanel) setOpenPanel(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openPanel]);
+
   const launches = launchesFeed?.items ?? [];
   const isScreening = screeningState?.status === 'running';
+  const hasHigh = alerts.some((a) => a.severity === 'high');
+  const hasMedium = alerts.some((a) => a.severity === 'medium');
+
+  const togglePanel = (name) => {
+    setOpenPanel((prev) => (prev === name ? null : name));
+  };
 
   return (
-    <aside className="status-panels" aria-label="Mission telemetry panels">
-      <section className="status-panel is-launches" aria-labelledby="panel-launches-title">
+    <div className="popout-hud" aria-label="Launches and alerts pop-out controls">
+      {/* Compact Top-Right Trigger Pills */}
+      <div className="popout-triggers">
+        <button
+          type="button"
+          className={`popout-pill ${openPanel === 'launches' ? 'is-open' : ''}`}
+          onClick={() => togglePanel('launches')}
+          aria-expanded={openPanel === 'launches'}
+          aria-controls="popout-launches"
+        >
+          <Rocket size={14} strokeWidth={1.9} aria-hidden="true" />
+          <span>Launches</span>
+          <span className="popout-count">{launches.length}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`popout-pill is-alerts-pill ${
+            openPanel === 'alerts' ? 'is-open' : ''
+          } ${hasHigh ? 'is-high' : hasMedium ? 'is-medium' : ''}`}
+          onClick={() => togglePanel('alerts')}
+          aria-expanded={openPanel === 'alerts'}
+          aria-controls="popout-alerts"
+        >
+          <span
+            className={`alert-pill-dot ${
+              hasHigh ? 'is-high' : hasMedium ? 'is-medium' : alerts.length > 0 ? 'is-low' : 'is-clear'
+            }`}
+            aria-hidden="true"
+          />
+          <ShieldAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+          <span>Alerts</span>
+          <span className="popout-count">{totalAlertsFound}</span>
+        </button>
+      </div>
+
+      {/* Smooth Pop-Out: Launches */}
+      <section
+        id="popout-launches"
+        className={`popout-card ${openPanel === 'launches' ? 'is-open' : ''}`}
+        aria-labelledby="panel-launches-title"
+        aria-hidden={openPanel !== 'launches'}
+      >
         <header className="panel-header">
           <div className="panel-title-wrap">
             <span className="panel-icon" aria-hidden="true">
@@ -67,12 +123,17 @@ export default function StatusPanels({
               Launches
             </h2>
           </div>
-          <span
-            className="panel-count"
-            aria-label={`${launches.length} upcoming launches`}
-          >
-            {launches.length}
-          </span>
+          <div className="popout-header-right">
+            <span className="panel-count">{launches.length}</span>
+            <button
+              type="button"
+              className="icon-close-btn"
+              onClick={() => setOpenPanel(null)}
+              aria-label="Close launches pop-out"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </header>
 
         <div className="panel-subbar">
@@ -88,14 +149,10 @@ export default function StatusPanels({
           )}
         </div>
 
-        <div className="launches-list" role="list" aria-label="Upcoming launches">
+        <div className="launches-list popout-scroll" role="list" aria-label="Upcoming launches">
           {launches.length > 0 ? (
             launches.map((launch) => (
-              <article
-                key={launch.id}
-                className="launch-item"
-                role="listitem"
-              >
+              <article key={launch.id} className="launch-item" role="listitem">
                 <div className="launch-item-top">
                   <span className="launch-countdown">
                     {formatCountdown(launch.net, nowMs)}
@@ -130,7 +187,13 @@ export default function StatusPanels({
         </div>
       </section>
 
-      <section className="status-panel is-alerts" aria-labelledby="panel-alerts-title">
+      {/* Smooth Pop-Out: Screening Alerts */}
+      <section
+        id="popout-alerts"
+        className={`popout-card ${openPanel === 'alerts' ? 'is-open' : ''}`}
+        aria-labelledby="panel-alerts-title"
+        aria-hidden={openPanel !== 'alerts'}
+      >
         <header className="panel-header">
           <div className="panel-title-wrap">
             <span className="panel-icon is-alert" aria-hidden="true">
@@ -140,12 +203,17 @@ export default function StatusPanels({
               Alerts
             </h2>
           </div>
-          <span
-            className="panel-count"
-            aria-label={`${totalAlertsFound} screening alerts`}
-          >
-            {totalAlertsFound}
-          </span>
+          <div className="popout-header-right">
+            <span className="panel-count">{totalAlertsFound}</span>
+            <button
+              type="button"
+              className="icon-close-btn"
+              onClick={() => setOpenPanel(null)}
+              aria-label="Close alerts pop-out"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </header>
 
         <div className="alerts-toolbar">
@@ -188,7 +256,7 @@ export default function StatusPanels({
           </p>
         )}
 
-        <div className="alerts-list" role="list" aria-label="Screening alerts">
+        <div className="alerts-list popout-scroll" role="list" aria-label="Screening alerts">
           {alerts.length > 0 ? (
             alerts.map((alert) => {
               const isSelected = alert.id === selectedAlertId;
@@ -207,7 +275,10 @@ export default function StatusPanels({
                   type="button"
                   role="listitem"
                   className={`alert-card ${isSelected ? 'is-selected' : ''} is-${alert.severity}`}
-                  onClick={() => onSelectAlert(isSelected ? null : alert)}
+                  onClick={() => {
+                    onSelectAlert(isSelected ? null : alert);
+                    if (!isSelected) setOpenPanel(null);
+                  }}
                   aria-pressed={isSelected}
                 >
                   <div className="alert-card-top">
@@ -254,6 +325,6 @@ export default function StatusPanels({
           )}
         </div>
       </section>
-    </aside>
+    </div>
   );
 }

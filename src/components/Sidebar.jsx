@@ -6,6 +6,10 @@ import {
   Orbit,
   Sparkles,
   Waves,
+  GitCompare,
+  Layers,
+  MessageSquare,
+  FlaskConical,
   X,
 } from 'lucide-react';
 import { NAV_ITEMS } from '../data/navigation.js';
@@ -16,12 +20,20 @@ export function NavIcon({ name, size = 18 }) {
       return <Globe2 size={size} strokeWidth={1.75} />;
     case 'rocket':
       return <Rocket size={size} strokeWidth={1.75} />;
+    case 'compare':
+      return <GitCompare size={size} strokeWidth={1.75} />;
+    case 'layers':
+      return <Layers size={size} strokeWidth={1.75} />;
     case 'satellite':
       return <Satellite size={size} strokeWidth={1.75} />;
     case 'debris':
       return <Orbit size={size} strokeWidth={1.75} />;
     case 'asteroid':
       return <Sparkles size={size} strokeWidth={1.75} />;
+    case 'assistant':
+      return <MessageSquare size={size} strokeWidth={1.75} />;
+    case 'flask':
+      return <FlaskConical size={size} strokeWidth={1.75} />;
     case 'whale':
       return <Waves size={size} strokeWidth={1.75} />;
     default:
@@ -38,7 +50,15 @@ export function OrbitZeroMark({ className }) {
       aria-hidden="true"
     >
       <circle cx="18" cy="18" r="10.5" stroke="#5BB8FF" strokeWidth="1.6" />
-      <circle cx="18" cy="18" r="4" fill="#5BB8FF" fillOpacity="0.22" stroke="#E6EEF8" strokeWidth="1.2" />
+      <circle
+        cx="18"
+        cy="18"
+        r="4"
+        fill="#5BB8FF"
+        fillOpacity="0.22"
+        stroke="#E6EEF8"
+        strokeWidth="1.2"
+      />
       <ellipse
         cx="18"
         cy="18"
@@ -108,9 +128,9 @@ export default function Sidebar({ activeId, onSelect, isOpen, onClose }) {
         <div className="sidebar-footer">
           <span className="stage-indicator">
             <span className="status-dot" aria-hidden="true" />
-            Stage 6
+            Orbit Zero 2.0
           </span>
-          <span className="sidebar-version">v0.6</span>
+          <span className="sidebar-version">v2.0</span>
         </div>
       </aside>
     </>

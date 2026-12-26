@@ -1,0 +1,14 @@
+{
+  "enabled": false,
+  "status": "disabled-by-default",
+  "description": "Optional SageMaker anomaly-ranking configuration. Kept disabled until sufficient labeled multi-week snapshot history and separate time-based evaluation metrics exist.",
+  "gatesRequiredBeforeEnabling": [
+    "At least 30 days of archived GP JSON snapshots without large unannotated gaps",
+    "Documented labeled anomaly set separated chronologically into train/validation/test splits",
+    "Reported precision, recall, and false-positive rate beating the transparent statistical baseline"
+  ],
+  "instanceType": "ml.t3.medium",
+  "framework": "scikit-learn",
+  "maxRuntimeSeconds": 900,
+  "note": "Never launch a paid training job automatically during development."
+}

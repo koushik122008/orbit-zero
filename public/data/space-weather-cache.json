@@ -1,0 +1,167 @@
+{
+  "source": "NOAA SWPC Planetary K-index",
+  "endpoint": "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json",
+  "terms": "Public domain US government space-weather data (NOAA/NWS SWPC).",
+  "units": {
+    "kp": "Kp geomagnetic index (0–9, 3-hour bin)",
+    "time": "UTC"
+  },
+  "refreshCadenceMinutes": 180,
+  "fetchedAt": "2026-12-26T12:58:42.380Z",
+  "lastAttemptAt": "2026-12-26T12:58:42.380Z",
+  "observedAt": "2026-12-26T09:00:00Z",
+  "lastError": null,
+  "latest": {
+    "kp": 1,
+    "aRunning": 4,
+    "stationCount": 8,
+    "observedAt": "2026-12-26T09:00:00Z",
+    "stormLevel": "Quiet / Unsettled"
+  },
+  "history": [
+    {
+      "timeTag": "2026-12-23T12:00:00",
+      "kp": 3.33,
+      "aRunning": 18,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-23T15:00:00",
+      "kp": 4.67,
+      "aRunning": 39,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-23T18:00:00",
+      "kp": 3.67,
+      "aRunning": 22,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-23T21:00:00",
+      "kp": 4.33,
+      "aRunning": 32,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T00:00:00",
+      "kp": 4.33,
+      "aRunning": 32,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T03:00:00",
+      "kp": 5.67,
+      "aRunning": 67,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T06:00:00",
+      "kp": 4.67,
+      "aRunning": 39,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T09:00:00",
+      "kp": 4,
+      "aRunning": 27,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T12:00:00",
+      "kp": 4.67,
+      "aRunning": 39,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T15:00:00",
+      "kp": 5.33,
+      "aRunning": 56,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T18:00:00",
+      "kp": 5.67,
+      "aRunning": 67,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-24T21:00:00",
+      "kp": 3.67,
+      "aRunning": 22,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T00:00:00",
+      "kp": 3.33,
+      "aRunning": 18,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T03:00:00",
+      "kp": 2.67,
+      "aRunning": 12,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T06:00:00",
+      "kp": 3.33,
+      "aRunning": 18,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T09:00:00",
+      "kp": 2.33,
+      "aRunning": 9,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T12:00:00",
+      "kp": 3,
+      "aRunning": 15,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T15:00:00",
+      "kp": 2.67,
+      "aRunning": 12,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T18:00:00",
+      "kp": 2.33,
+      "aRunning": 9,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-25T21:00:00",
+      "kp": 3,
+      "aRunning": 15,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-26T00:00:00",
+      "kp": 1,
+      "aRunning": 4,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-26T03:00:00",
+      "kp": 1,
+      "aRunning": 4,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-26T06:00:00",
+      "kp": 1.33,
+      "aRunning": 5,
+      "stationCount": 8
+    },
+    {
+      "timeTag": "2026-12-26T09:00:00",
+      "kp": 1,
+      "aRunning": 4,
+      "stationCount": 8
+    }
+  ]
+}

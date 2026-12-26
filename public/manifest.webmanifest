@@ -1,0 +1,10 @@
+{
+  "name": "Orbit Zero — Space Mission Control",
+  "short_name": "Orbit Zero",
+  "description": "Educational 3D space situational awareness, screening alerts, What-if orbit lab, and Orbital Whale.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#04070d",
+  "theme_color": "#04070d",
+  "icons": []
+}

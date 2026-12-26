@@ -1,53 +1,138 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Menu } from 'lucide-react';
+import { Menu, X, ChevronRight, MessageSquare } from 'lucide-react';
 import * as satellite from 'satellite.js';
 import { NAV_ITEMS } from './data/navigation.js';
-import { loadOrbitCatalog } from './services/orbitCatalog.js';
+import { loadOrbitCatalog, loadSnapshotIndex } from './services/orbitCatalog.js';
 import {
   evaluateSimulatedMissionEciKm,
   createDemoThreatForTarget,
+  DEFAULT_THRESHOLDS,
 } from './services/screeningMath.js';
+import { saveScreeningRun } from './services/alertHistoryStore.js';
+import {
+  exportReportJson,
+  exportAlertsCsv,
+  exportReportPdfPrint,
+} from './services/reportExporter.js';
+import { useOrbitClock } from './services/clockContext.jsx';
 import Sidebar, { OrbitZeroMark } from './components/Sidebar.jsx';
 import EarthViewport from './components/EarthViewport.jsx';
 import StatusPanels from './components/StatusPanels.jsx';
 import LaunchSimulator from './components/LaunchSimulator.jsx';
 import CatalogTablePage from './components/CatalogTablePage.jsx';
 import AsteroidsPage from './components/AsteroidsPage.jsx';
+import EncounterWorkspace from './components/EncounterWorkspace.jsx';
+import WhatIfLab from './components/WhatIfLab.jsx';
+import AnalyticsPage from './components/AnalyticsPage.jsx';
+import AssistantPanel from './components/AssistantPanel.jsx';
+import LabsPage from './components/LabsPage.jsx';
+import ClockBar from './components/ClockBar.jsx';
 import ComingSoon from './components/ComingSoon.jsx';
 
 const OrbitalWhale = lazy(() => import('./components/OrbitalWhale.jsx'));
 
+const TOUR_STEPS = [
+  {
+    title: '1. Real Orbital Catalog',
+    text: 'Orbit Zero displays CelesTrak GP JSON orbits, launches, and NOAA space weather using a shared UTC clock.',
+    route: 'dashboard',
+  },
+  {
+    title: '2. Sriharikota Simulated Launch',
+    text: 'Design or launch a simulated satellite from Sriharikota (500 km, 45°, SIMULATED).',
+    route: 'launch-satellite',
+  },
+  {
+    title: '3. Encounter Replay',
+    text: 'Inspect separation, relative speed, TCA, and the magnified local view with a km scale bar.',
+    route: 'encounter',
+  },
+  {
+    title: '4. What-if Comparison',
+    text: 'Modify Scenario B against the exact same frozen threat and compare separation, new passes, and Δv.',
+    route: 'what-if',
+  },
+  {
+    title: '5. Ask & Export Report',
+    text: 'Query Orbit Zero offline with cited evidence or export verified PDF, CSV, and JSON reports.',
+    route: 'assistant',
+  },
+];
+
 export default function App() {
+  const { setTcaTargetMs, jumpTo, setSourceMode } = useOrbitClock();
+
   const [activeId, setActiveId] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [catalog, setCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState(null);
+  const [snapshotIndex, setSnapshotIndex] = useState({ retentionLimit: 30, snapshots: [] });
+  const [activeSnapshotFile, setActiveSnapshotFile] = useState(null);
 
   const [asteroidsFeed, setAsteroidsFeed] = useState(null);
   const [asteroidsError, setAsteroidsError] = useState(null);
   const [launchesFeed, setLaunchesFeed] = useState(null);
   const [launchesError, setLaunchesError] = useState(null);
+  const [spaceWeather, setSpaceWeather] = useState(null);
 
-  // Shared Stage 3 simulated mission so Stage 4 screening can include it
+  // Shared Stage 3 simulated mission so Stage 4 screening & What-if Lab can include it
   const [simulatedMission, setSimulatedMission] = useState(null);
   const [demoThreat, setDemoThreat] = useState(null);
 
   const [alerts, setAlerts] = useState([]);
   const [totalAlertsFound, setTotalAlertsFound] = useState(0);
   const [screeningState, setScreeningState] = useState({
+    runId: null,
     status: 'idle',
     progressPct: 0,
     durationMs: null,
+    coveragePct: null,
+    excludedCount: 0,
+    monitoredCount: 0,
+    debrisCount: 0,
+    thresholds: DEFAULT_THRESHOLDS,
     lastCheckedAt: null,
     error: null,
   });
   const [selectedAlert, setSelectedAlert] = useState(null);
+  const [showEncounterWorkspace, setShowEncounterWorkspace] = useState(false);
+  const [latestWhatIf, setLatestWhatIf] = useState(null);
+
+  // Persistent Watchlist by NORAD ID
+  const [watchlist, setWatchlist] = useState(() => {
+    try {
+      const raw = localStorage.getItem('orbit-zero-watchlist');
+      const parsed = raw ? JSON.parse(raw) : ['25544'];
+      return Array.isArray(parsed) ? parsed : ['25544'];
+    } catch {
+      return ['25544'];
+    }
+  });
+
+  // Guided 90s tour, floating chat pop-out & offline demo status
+  const [tourStep, setTourStep] = useState(null);
+  const [offlineStatus, setOfflineStatus] = useState(null);
+  const [chatPopoutOpen, setChatPopoutOpen] = useState(false);
 
   const workerRef = useRef(null);
+  const activeRunIdRef = useRef(null);
   const savedWhaleStateRef = useRef(null);
 
-  // Load cached CelesTrak GP JSON catalog once
+  const toggleWatchlist = useCallback((id) => {
+    const key = String(id);
+    setWatchlist((prev) => {
+      const next = prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key];
+      try {
+        localStorage.setItem('orbit-zero-watchlist', JSON.stringify(next));
+      } catch {
+        // ignore quota
+      }
+      return next;
+    });
+  }, []);
+
+  // Load cached CelesTrak GP JSON catalog & snapshot index once
   useEffect(() => {
     let cancelled = false;
     loadOrbitCatalog()
@@ -64,12 +149,17 @@ export default function App() {
             : 'Could not load cached orbital catalog.',
         );
       });
+
+    loadSnapshotIndex().then((idx) => {
+      if (!cancelled) setSnapshotIndex(idx);
+    });
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Load cached Stage 5 feeds (NASA NeoWs & Launch Library 2)
+  // Load cached Stage 5 + Space Weather feeds
   useEffect(() => {
     let cancelled = false;
 
@@ -107,12 +197,24 @@ export default function App() {
         );
       });
 
+    fetch('/data/space-weather-cache.json', { cache: 'no-cache' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (!cancelled) setSpaceWeather(data);
+      })
+      .catch(() => {
+        if (!cancelled) setSpaceWeather(null);
+      });
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Run 24-hour coarse-to-fine screening inside a dedicated Web Worker
+  // Run 24-hour coarse-to-fine + sub-second screening inside a dedicated Web Worker
   useEffect(() => {
     if (!catalog?.rawGroups) return;
 
@@ -123,8 +225,12 @@ export default function App() {
     );
     workerRef.current = worker;
 
+    const runId = `run-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    activeRunIdRef.current = runId;
+
     setScreeningState((prev) => ({
       ...prev,
+      runId,
       status: 'running',
       progressPct: 0,
       durationMs: null,
@@ -133,7 +239,10 @@ export default function App() {
 
     worker.onmessage = (event) => {
       const msg = event.data;
-      if (msg?.type === 'progress') {
+      // Reject stale worker results cleanly
+      if (!msg || msg.runId !== activeRunIdRef.current) return;
+
+      if (msg.type === 'progress') {
         const pct =
           msg.total > 0 ? Math.round((msg.done / msg.total) * 100) : 0;
         setScreeningState((prev) => ({
@@ -141,20 +250,51 @@ export default function App() {
           status: 'running',
           progressPct: pct,
         }));
-      } else if (msg?.type === 'result') {
-        setAlerts(msg.alerts ?? []);
-        setTotalAlertsFound(msg.totalFound ?? (msg.alerts?.length ?? 0));
+      } else if (msg.type === 'result') {
+        if (msg.status === 'error') {
+          setScreeningState((prev) => ({
+            ...prev,
+            status: 'error',
+            progressPct: 0,
+            durationMs: msg.durationMs ?? 0,
+            error: msg.error || 'Screening worker failed.',
+          }));
+          return;
+        }
+
+        const nextAlerts = msg.alerts ?? [];
+        setAlerts(nextAlerts);
+        setTotalAlertsFound(msg.totalFound ?? nextAlerts.length);
         setScreeningState({
+          runId: msg.runId,
           status: 'done',
           progressPct: 100,
           durationMs: msg.durationMs ?? 0,
+          coveragePct: msg.coveragePct ?? null,
+          excludedCount: msg.excludedCount ?? 0,
+          monitoredCount: msg.monitoredCount ?? 0,
+          debrisCount: msg.debrisCount ?? 0,
+          thresholds: msg.thresholds ?? DEFAULT_THRESHOLDS,
           lastCheckedAt: new Date().toISOString(),
           error: null,
         });
+
+        // Persist all non-simulated alerts in IndexedDB (no 40-item truncation)
+        saveScreeningRun(
+          {
+            runId: msg.runId,
+            screenedAt: msg.screenedAt,
+            totalFound: msg.totalFound ?? nextAlerts.length,
+            durationMs: msg.durationMs ?? 0,
+            coveragePct: msg.coveragePct ?? null,
+          },
+          nextAlerts,
+        ).catch(() => {});
+
         setSelectedAlert((prev) => {
           if (!prev) return null;
           return (
-            (msg.alerts ?? []).find(
+            nextAlerts.find(
               (a) =>
                 a.primaryId === prev.primaryId &&
                 a.secondaryId === prev.secondaryId,
@@ -175,10 +315,13 @@ export default function App() {
     };
 
     worker.postMessage({
+      runId,
       startMs: Date.now(),
       rawGroups: catalog.rawGroups,
       simulatedMission,
       demoThreat,
+      thresholds: DEFAULT_THRESHOLDS,
+      catalogFetchedAt: catalog.fetchedAt,
     });
 
     return () => {
@@ -188,6 +331,35 @@ export default function App() {
       }
     };
   }, [catalog, simulatedMission, demoThreat]);
+
+  // Keep shared clock's TCA shortcut synced with selected alert
+  useEffect(() => {
+    setTcaTargetMs(selectedAlert?.tcaMs ?? null);
+  }, [selectedAlert, setTcaTargetMs]);
+
+  const handleSelectSnapshot = useCallback(async (snap) => {
+    if (!snap?.file) return;
+    try {
+      const loaded = await loadOrbitCatalog(snap.file, {
+        isSnapshot: true,
+        snapshotId: snap.id,
+      });
+      setCatalog(loaded);
+      setActiveSnapshotFile(snap.file);
+      setSourceMode('replay');
+    } catch (err) {
+      setCatalogError(err instanceof Error ? err.message : 'Could not load snapshot.');
+    }
+  }, [setSourceMode]);
+
+  const handleSelectAlert = useCallback((alert) => {
+    setSelectedAlert(alert);
+    if (alert) {
+      setShowEncounterWorkspace(true);
+    } else {
+      setShowEncounterWorkspace(false);
+    }
+  }, []);
 
   const handleStageDemoThreat = useCallback(() => {
     if (!catalog) return;
@@ -239,6 +411,7 @@ export default function App() {
   const handleClearDemoThreat = useCallback(() => {
     setDemoThreat(null);
     setSelectedAlert((prev) => (prev?.secondaryIsSimulated ? null : prev));
+    setShowEncounterWorkspace(false);
   }, []);
 
   const handleViewAlertFromWhale = useCallback(
@@ -264,8 +437,72 @@ export default function App() {
     savedWhaleStateRef.current = null;
   }, []);
 
+  const handlePrepareOfflineDemo = useCallback(async () => {
+    try {
+      setOfflineStatus('Caching app shell, textures, and demo snapshots…');
+      if ('caches' in window) {
+        const cache = await caches.open('orbit-zero-v2.0.0');
+        await cache.addAll([
+          '/',
+          '/index.html',
+          '/data/gp-cache.json',
+          '/data/asteroids-cache.json',
+          '/data/launches-cache.json',
+          '/data/space-weather-cache.json',
+          '/data/snapshots/index.json',
+          '/textures/earth-blue-marble.jpg',
+        ]);
+      }
+      if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+        await navigator.serviceWorker.register('/sw.js').catch(() => {});
+      }
+      setOfflineStatus(`Offline demo prepared at ${new Date().toLocaleTimeString()}.`);
+    } catch (err) {
+      setOfflineStatus(`Offline prep warning: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, []);
+
+  const handleResetOfflineDemo = useCallback(async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter((k) => k.startsWith('orbit-zero')).map((k) => caches.delete(k)));
+      }
+      setOfflineStatus('Offline demo caches cleared.');
+    } catch {
+      setOfflineStatus('Could not clear caches.');
+    }
+  }, []);
+
+  const handleAssistantNavigate = useCallback(
+    (link) => {
+      if (!link) return;
+      if (link.target === 'encounter') {
+        const found = alerts.find((a) => a.id === link.alertId) ?? alerts[0];
+        if (found) {
+          setSelectedAlert(found);
+          setShowEncounterWorkspace(true);
+          jumpTo(found.tcaMs, found.isSimulated ? 'simulated' : 'replay', true);
+        }
+        setActiveId('dashboard');
+        return;
+      }
+      setActiveId(link.target);
+    },
+    [alerts, jumpTo],
+  );
+
+  const exportCtx = {
+    alerts,
+    screeningState,
+    catalog,
+    whatIf: latestWhatIf,
+    selectedAlert,
+  };
+
   const activeItem =
     NAV_ITEMS.find((item) => item.id === activeId) ?? NAV_ITEMS[0];
+  const hideClockBar = activeId === 'orbital-whale';
 
   return (
     <div className="app-shell">
@@ -295,78 +532,242 @@ export default function App() {
 
       <Sidebar
         activeId={activeId}
-        onSelect={setActiveId}
+        onSelect={(id) => {
+          setActiveId(id);
+          if (id !== 'dashboard') setShowEncounterWorkspace(false);
+        }}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
 
-      <main className="workspace">
-        {activeId === 'dashboard' ? (
-          <div className="dashboard view-fade">
-            <EarthViewport
+      <main className={`workspace ${hideClockBar ? '' : 'has-clock-bar'}`}>
+        {tourStep !== null && TOUR_STEPS[tourStep] && (
+          <div className="guided-tour-banner" role="region" aria-label="Guided 90-second presentation">
+            <div>
+              <strong>{TOUR_STEPS[tourStep].title}</strong> — {TOUR_STEPS[tourStep].text}
+            </div>
+            <div className="tour-actions">
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => {
+                  const next = tourStep + 1;
+                  if (next >= TOUR_STEPS.length) {
+                    setTourStep(null);
+                    return;
+                  }
+                  const target = TOUR_STEPS[next].route;
+                  if (target === 'encounter') {
+                    if (alerts.length > 0) {
+                      setSelectedAlert(alerts[0]);
+                      setShowEncounterWorkspace(true);
+                    } else {
+                      handleStageDemoThreat();
+                    }
+                    setActiveId('dashboard');
+                  } else {
+                    setActiveId(target);
+                  }
+                  setTourStep(next);
+                }}
+              >
+                {tourStep + 1 >= TOUR_STEPS.length ? 'Finish tour' : 'Next'} <ChevronRight size={13} />
+              </button>
+              <button
+                type="button"
+                className="icon-close-btn"
+                onClick={() => setTourStep(null)}
+                aria-label="Skip guided tour"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="workspace-content">
+          {activeId === 'dashboard' ? (
+            showEncounterWorkspace && selectedAlert ? (
+              <EncounterWorkspace
+                alert={selectedAlert}
+                catalog={catalog}
+                simulatedMission={simulatedMission}
+                demoThreat={demoThreat}
+                thresholds={screeningState.thresholds}
+                onClose={() => setShowEncounterWorkspace(false)}
+                onOpenWhatIf={() => {
+                  setShowEncounterWorkspace(false);
+                  setActiveId('what-if');
+                }}
+                onExportReport={() => exportReportPdfPrint(exportCtx)}
+              />
+            ) : (
+              <div className="dashboard is-full-globe view-fade">
+                <EarthViewport
+                  catalog={catalog}
+                  catalogError={catalogError}
+                  simulatedMission={simulatedMission}
+                  demoThreat={demoThreat}
+                  selectedAlert={selectedAlert}
+                  onClearAlert={() => {
+                    setSelectedAlert(null);
+                    setShowEncounterWorkspace(false);
+                  }}
+                />
+                <StatusPanels
+                  launchesFeed={launchesFeed}
+                  launchesError={launchesError}
+                  alerts={alerts}
+                  totalAlertsFound={totalAlertsFound}
+                  screeningState={screeningState}
+                  selectedAlertId={selectedAlert?.id ?? null}
+                  onSelectAlert={handleSelectAlert}
+                  demoThreat={demoThreat}
+                  onStageDemoThreat={handleStageDemoThreat}
+                  onClearDemoThreat={handleClearDemoThreat}
+                  canStageDemo={Boolean(catalog)}
+                />
+              </div>
+            )
+          ) : activeId === 'launch-satellite' ? (
+            <LaunchSimulator
+              initialConfig={simulatedMission}
+              onMissionChange={setSimulatedMission}
+            />
+          ) : activeId === 'what-if' ? (
+            <WhatIfLab
+              catalog={catalog}
+              initialAlert={selectedAlert}
+              onSelectScenarioBForExport={setLatestWhatIf}
+              onExportComparison={() => exportReportJson(exportCtx)}
+            />
+          ) : activeId === 'analytics' ? (
+            <AnalyticsPage
+              catalog={catalog}
+              spaceWeather={spaceWeather}
+              snapshotIndex={snapshotIndex}
+              onSelectSnapshot={handleSelectSnapshot}
+              activeSnapshotFile={activeSnapshotFile}
+              watchlist={watchlist}
+              onToggleWatchlist={toggleWatchlist}
+            />
+          ) : activeId === 'satellites' ? (
+            <CatalogTablePage
+              key="satellites"
               catalog={catalog}
               catalogError={catalogError}
-              simulatedMission={simulatedMission}
-              demoThreat={demoThreat}
+              filterType="satellite"
+            />
+          ) : activeId === 'debris' ? (
+            <CatalogTablePage
+              key="debris"
+              catalog={catalog}
+              catalogError={catalogError}
+              filterType="debris"
+            />
+          ) : activeId === 'asteroids' ? (
+            <AsteroidsPage feed={asteroidsFeed} error={asteroidsError} />
+          ) : activeId === 'assistant' ? (
+            <AssistantPanel
+              catalog={catalog}
+              alerts={alerts}
               selectedAlert={selectedAlert}
-              onClearAlert={() => setSelectedAlert(null)}
-            />
-            <StatusPanels
-              launchesFeed={launchesFeed}
-              launchesError={launchesError}
-              alerts={alerts}
-              totalAlertsFound={totalAlertsFound}
               screeningState={screeningState}
-              selectedAlertId={selectedAlert?.id ?? null}
-              onSelectAlert={setSelectedAlert}
-              demoThreat={demoThreat}
-              onStageDemoThreat={handleStageDemoThreat}
-              onClearDemoThreat={handleClearDemoThreat}
-              canStageDemo={Boolean(catalog)}
+              whatIf={latestWhatIf}
+              onNavigate={handleAssistantNavigate}
             />
-          </div>
-        ) : activeId === 'launch-satellite' ? (
-          <LaunchSimulator
-            initialConfig={simulatedMission}
-            onMissionChange={setSimulatedMission}
-          />
-        ) : activeId === 'satellites' ? (
-          <CatalogTablePage
-            key="satellites"
-            catalog={catalog}
-            catalogError={catalogError}
-            filterType="satellite"
-          />
-        ) : activeId === 'debris' ? (
-          <CatalogTablePage
-            key="debris"
-            catalog={catalog}
-            catalogError={catalogError}
-            filterType="debris"
-          />
-        ) : activeId === 'asteroids' ? (
-          <AsteroidsPage feed={asteroidsFeed} error={asteroidsError} />
-        ) : activeId === 'orbital-whale' ? (
-          <Suspense
-            fallback={
-              <div className="whale-loading">
-                Loading Orbital Whale (fictional game)…
-              </div>
+          ) : activeId === 'labs' ? (
+            <LabsPage
+              snapshotIndex={snapshotIndex}
+              onPrepareOfflineDemo={handlePrepareOfflineDemo}
+              onResetOfflineDemo={handleResetOfflineDemo}
+              offlineStatus={offlineStatus}
+              onStartTour={() => {
+                setActiveId('dashboard');
+                setTourStep(0);
+              }}
+              onExportJson={() => exportReportJson(exportCtx)}
+              onExportCsv={() => exportAlertsCsv(alerts)}
+              onExportPdf={() => exportReportPdfPrint(exportCtx)}
+            />
+          ) : activeId === 'orbital-whale' ? (
+            <Suspense
+              fallback={
+                <div className="whale-loading">
+                  Loading Orbital Whale (fictional game)…
+                </div>
+              }
+            >
+              <OrbitalWhale
+                alerts={alerts}
+                screeningState={screeningState}
+                savedSnapshot={savedWhaleStateRef.current}
+                onClearSavedSnapshot={handleClearSavedWhaleSnapshot}
+                onViewOnDashboard={handleViewAlertFromWhale}
+              />
+            </Suspense>
+          ) : (
+            <ComingSoon
+              item={activeItem}
+              onBack={() => setActiveId('dashboard')}
+            />
+          )}
+        </div>
+
+        {!hideClockBar && (
+          <ClockBar
+            onJumpToTca={
+              selectedAlert
+                ? () => {
+                    jumpTo(
+                      selectedAlert.tcaMs,
+                      selectedAlert.isSimulated ? 'simulated' : 'replay',
+                      true,
+                    );
+                    setActiveId('dashboard');
+                    setShowEncounterWorkspace(true);
+                  }
+                : null
             }
-          >
-            <OrbitalWhale
-              alerts={alerts}
-              screeningState={screeningState}
-              savedSnapshot={savedWhaleStateRef.current}
-              onClearSavedSnapshot={handleClearSavedWhaleSnapshot}
-              onViewOnDashboard={handleViewAlertFromWhale}
-            />
-          </Suspense>
-        ) : (
-          <ComingSoon
-            item={activeItem}
-            onBack={() => setActiveId('dashboard')}
+            activeTcaLabel={
+              selectedAlert
+                ? `Jump to TCA: ${selectedAlert.primaryName} ↔ ${selectedAlert.secondaryName}`
+                : null
+            }
           />
+        )}
+
+        {/* Smooth floating Ask Orbit Zero chatbot bubble (available everywhere except game & chat page) */}
+        {!hideClockBar && activeId !== 'assistant' && (
+          <>
+            <div
+              className={`chat-drawer ${chatPopoutOpen ? 'is-open' : ''}`}
+              aria-hidden={!chatPopoutOpen}
+            >
+              <AssistantPanel
+                compact
+                catalog={catalog}
+                alerts={alerts}
+                selectedAlert={selectedAlert}
+                screeningState={screeningState}
+                whatIf={latestWhatIf}
+                onNavigate={handleAssistantNavigate}
+                onClose={() => setChatPopoutOpen(false)}
+              />
+            </div>
+
+            <button
+              type="button"
+              className={`chat-fab ${chatPopoutOpen ? 'is-open' : ''}`}
+              onClick={() => setChatPopoutOpen((v) => !v)}
+              aria-expanded={chatPopoutOpen}
+              aria-label={chatPopoutOpen ? 'Close Ask Orbit Zero chat' : 'Open Ask Orbit Zero chat'}
+              title="Ask Orbit Zero"
+            >
+              {chatPopoutOpen ? <X size={18} /> : <MessageSquare size={18} />}
+              {!chatPopoutOpen && <span>Ask</span>}
+            </button>
+          </>
         )}
       </main>
     </div>

@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "retentionLimit": 30,
+  "updatedAt": "2026-12-26T02:21:52.797Z",
+  "snapshots": [
+    {
+      "id": "2026-12-26T02-21-52-797Z",
+      "file": "/data/snapshots/gp-2026-12-26T02-21-52-797Z.json",
+      "capturedAt": "2026-12-26T02:21:52.797Z",
+      "source": "CelesTrak GP JSON",
+      "totalRecords": 2700,
+      "satellites": 17,
+      "debris": 2683,
+      "groups": [
+        "stations",
+        "cosmos-2251-debris",
+        "iridium-33-debris",
+        "fengyun-1c-debris"
+      ],
+      "hasPartialError": false
+    }
+  ]
+}
